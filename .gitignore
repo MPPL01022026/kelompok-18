@@ -30,3 +30,8 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Raw Photo Upload Folders (already optimized in frontend/public/images/)
+Foto-Fisik-Bengkel-&-Suasana/
+Foto-Layanan-Servis-Unggulan/
+Foto-Produk-Unggulan/
