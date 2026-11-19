@@ -1,0 +1,214 @@
+// Prisma Schema PostgreSQL untuk Sistem Informasi Klinik Ban Langsa
+// Kelompok 18 - Manajemen Proyek Perangkat Lunak (MPPL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(uuid())
+  username     String        @unique
+  password     String
+  name         String
+  role         String        @default("KASIR")
+  phone        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  transactions Transaction[]
+  stockIns     StockIn[]
+
+  @@map("users")
+}
+
+model Product {
+  id            String             @id @default(uuid())
+  code          String             @unique
+  name          String
+  category      String             
+  brand         String             
+  specification String?            
+  costPrice     Float              
+  sellingPrice  Float              
+  stock         Int                @default(0) 
+  minStock      Int                @default(5) 
+  unit          String             @default("pcs") 
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  stockInItems  StockInItem[]
+  transItems    TransactionItem[]
+
+  @@map("products")
+}
+
+model Service {
+  id              String            @id @default(uuid())
+  code            String            @unique
+  name            String            
+  category        String            
+  durationMinutes Int               @default(15) 
+  price           Float             
+  description     String?           
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  transItems      TransactionItem[]
+
+  @@map("services")
+}
+
+model Customer {
+  id             String          @id @default(uuid())
+  code           String          @unique
+  name           String
+  phone          String?
+  address        String?
+  totalVisits    Int             @default(0)
+  lastVisit      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  vehicles       Vehicle[]
+  transactions   Transaction[]
+  serviceRecords ServiceRecord[]
+
+  @@map("customers")
+}
+
+model Vehicle {
+  id             String          @id @default(uuid())
+  plateNumber    String          @unique
+  model          String          
+  vehicleType    String          @default("MOTOR")
+  notes          String?
+  customerId     String
+  customer       Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  transactions   Transaction[]
+  serviceRecords ServiceRecord[]
+
+  @@map("vehicles")
+}
+
+model StockIn {
+  id            String        @id @default(uuid())
+  invoiceNumber String        @unique
+  supplierName  String        
+  date          DateTime      @default(now())
+  totalCost     Float         @default(0)
+  receiverName  String        
+  notes         String?
+  userId        String?
+  user          User?         @relation(fields: [userId], references: [id])
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  items         StockInItem[]
+
+  @@map("stock_ins")
+}
+
+model StockInItem {
+  id          String   @id @default(uuid())
+  stockInId   String
+  stockIn     StockIn  @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  quantity    Int      
+  costPrice   Float    
+  subtotal    Float    
+
+  @@map("stock_in_items")
+}
+
+model Transaction {
+  id            String            @id @default(uuid())
+  invoiceNumber String            @unique
+  date          DateTime          @default(now())
+  cashierName   String
+  userId        String?
+  user          User?             @relation(fields: [userId], references: [id])
+
+  customerId    String?
+  customer      Customer?         @relation(fields: [customerId], references: [id])
+  customerName  String            
+  plateNumber   String            
+
+  vehicleId     String?
+  vehicle       Vehicle?          @relation(fields: [vehicleId], references: [id])
+
+  customerType  String            @default("UMUM")
+  subtotal      Float
+  discount      Float             @default(0)
+  total         Float
+  paymentMethod String            @default("TUNAI")
+  amountPaid    Float             
+  change        Float             @default(0)
+
+  status        String            @default("LUNAS")
+  voidReason    String?           
+  voidAt        DateTime?         
+  voidBy        String?           
+
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  items          TransactionItem[]
+  serviceRecords ServiceRecord[]
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id            String       @id @default(uuid())
+  transactionId String
+  transaction   Transaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  itemType      String       
+
+  productId     String?
+  product       Product?     @relation(fields: [productId], references: [id])
+
+  serviceId     String?
+  service       Service?     @relation(fields: [serviceId], references: [id])
+
+  itemName      String       
+  itemCategory  String?
+  price         Float        
+  quantity      Int          @default(1)
+  subtotal      Float        
+
+  @@map("transaction_items")
+}
+
+model ServiceRecord {
+  id              String       @id @default(uuid())
+  vehicleId       String
+  vehicle         Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  customerId      String?
+  customer        Customer?    @relation(fields: [customerId], references: [id])
+  transactionId   String?
+  transaction     Transaction? @relation(fields: [transactionId], references: [id])
+
+  serviceDate     DateTime     @default(now())
+  serviceType     String       
+  currentKm       Int?         
+  nextServiceKm   Int?         
+  nextServiceDate DateTime     
+  oilBrand        String?      
+  technician      String?      
+  notes           String?      
+  status          String       @default("UPCOMING") 
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("service_records")
+}
