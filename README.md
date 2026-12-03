@@ -61,21 +61,10 @@ Sistem informasi berbasis web yang responsif untuk mengelola transaksi penjualan
 
 ---
 
-## Manajemen Proyek & Dokumentasi
+## Manajemen Proyek
 
 Aktivitas pengerjaan tugas dan alur sprint tim dipantau melalui Trello board berikut:
 - [Trello Board - Klinik Ban Langsa](https://trello.com/b/aEOFUulL/klinik-ban-langsa)
-
-Dokumentasi manajemen proyek lengkap tersedia di folder [`Documentation/`](./Documentation/):
-- [01-project-schedule.md](./Documentation/01-project-schedule.md) — Jadwal proyek & milestone
-- [02-resource-responsibility-plan.md](./Documentation/02-resource-responsibility-plan.md) — Pembagian peran & RACI
-- [03-estimation-manday.md](./Documentation/03-estimation-manday.md) — Estimasi usaha (manday)
-- [04-project-cost-estimation.md](./Documentation/04-project-cost-estimation.md) — Estimasi biaya proyek
-- [05-risk-register.md](./Documentation/05-risk-register.md) — Register risiko & mitigasi
-- [06-evaluation-plan.md](./Documentation/06-evaluation-plan.md) — Rencana evaluasi & skenario UAT
-- [07-tracking-monitoring.md](./Documentation/07-tracking-monitoring.md) — Monitoring waktu, manday, biaya, dan EVA
-- [08-change-log.md](./Documentation/08-change-log.md) — Log perubahan ruang lingkup
-- [09-final-report.md](./Documentation/09-final-report.md) — Laporan akhir & evaluasi proyek
 
 ---
 
@@ -86,7 +75,6 @@ Dokumentasi manajemen proyek lengkap tersedia di folder [`Documentation/`](./Doc
 ├── README.md
 ├── jalankan-sistem.bat          # Skrip cepat jalankan backend + frontend (Windows)
 ├── package.json                 # Skrip orkestrasi root
-├── Documentation/               # Dokumen manajemen proyek (01–09)
 ├── assets/                      # Logo, banner, dan avatar README
 ├── backend/                     # REST API Express.js + Prisma
 │   ├── docs/                    # Dokumentasi ERD & desain database
