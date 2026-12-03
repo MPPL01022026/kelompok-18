@@ -1,0 +1,24 @@
+{
+  "name": "klinik-ban-langsa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistem Informasi Penjualan, Stok, dan Layanan Klinik Ban Langsa (Kelompok 18 MPPL)",
+  "scripts": {
+    "dev": "npm run dev --prefix frontend",
+    "dev:all": "start npm run dev --prefix backend && npm run dev --prefix frontend",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "seed": "npm run prisma:seed --prefix backend"
+  },
+  "keywords": [
+    "klinik-ban",
+    "mppl",
+    "react",
+    "express",
+    "prisma"
+  ],
+  "author": "Kelompok 18 MPPL",
+  "license": "ISC"
+}
+

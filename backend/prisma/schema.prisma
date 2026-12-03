@@ -1,0 +1,235 @@
+// Prisma Schema untuk Sistem Informasi Penjualan, Stok, dan Layanan Klinik Ban Langsa
+// Kelompok 18 - Manajemen Proyek Perangkat Lunak (MPPL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------
+// 1. MODEL PENGGUNA & AUTENTIKASI [Sprint 2.5]
+// -----------------------------------------------------------
+model User {
+  id           String        @id @default(uuid())
+  username     String        @unique
+  password     String
+  name         String
+  role         String        @default("KASIR") // "ADMIN" atau "KASIR"
+  phone        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  transactions Transaction[]
+  stockIns     StockIn[]
+
+  @@map("users")
+}
+
+// -----------------------------------------------------------
+// 2. MASTER DATA PRODUK (Ban Luar, Ban Dalam, Oli) [Sprint 2.6]
+// -----------------------------------------------------------
+model Product {
+  id            String             @id @default(uuid())
+  code          String             @unique // Contoh: PRD-001
+  name          String
+  category      String             // "Ban Luar", "Ban Dalam", "Oli"
+  brand         String             // IRC, Maxxis, Dunlop, Yamalube, dll.
+  specification String?            // Ukuran ban atau volume oli
+  costPrice     Float              // Harga Modal / Beli
+  sellingPrice  Float              // Harga Jual Kasir
+  stock         Int                @default(0) // Stok Fisik Terkini
+  minStock      Int                @default(5) // Ambang Batas Stok Menipis [Sprint 3.2]
+  unit          String             @default("pcs") // pcs, botol, set
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  stockInItems  StockInItem[]
+  transItems    TransactionItem[]
+
+  @@map("products")
+}
+
+// -----------------------------------------------------------
+// 3. MASTER DATA LAYANAN SERVIS & TARIF [Sprint 2.7]
+// -----------------------------------------------------------
+model Service {
+  id              String            @id @default(uuid())
+  code            String            @unique // Contoh: SRV-001
+  name            String            // Tambal Tip Top, Hot Press, Vacum Gun, dll.
+  category        String            // "Tambal Ban", "Ganti Oli", "Bongkar Pasang", "Lainnya"
+  durationMinutes Int               @default(15) // Estimasi pengerjaan (menit)
+  price           Float             // Tarif Jasa
+  description     String?           // Penjelasan metode pengerjaan
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  transItems      TransactionItem[]
+
+  @@map("services")
+}
+
+// -----------------------------------------------------------
+// 4. MASTER DATA PELANGGAN & KENDARAAN [Sprint 2.8]
+// -----------------------------------------------------------
+model Customer {
+  id             String          @id @default(uuid())
+  code           String          @unique // Contoh: CUST-001
+  name           String
+  phone          String?
+  address        String?
+  totalVisits    Int             @default(0)
+  lastVisit      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  vehicles       Vehicle[]
+  transactions   Transaction[]
+  serviceRecords ServiceRecord[]
+
+  @@map("customers")
+}
+
+model Vehicle {
+  id             String          @id @default(uuid())
+  plateNumber    String          @unique // Contoh: BL 4521 FQ
+  model          String          // Yamaha NMAX 155, Honda Beat, dll.
+  vehicleType    String          @default("MOTOR") // "MOTOR" atau "MOBIL"
+  notes          String?
+  customerId     String
+  customer       Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  transactions   Transaction[]
+  serviceRecords ServiceRecord[]
+
+  @@map("vehicles")
+}
+
+// -----------------------------------------------------------
+// 5. PENCATATAN STOK MASUK DARI PEMASOK [Sprint 3.1]
+// -----------------------------------------------------------
+model StockIn {
+  id            String        @id @default(uuid())
+  invoiceNumber String        @unique // Nomor Faktur / DO dari Supplier
+  supplierName  String        // Nama Distributor / Pemasok
+  date          DateTime      @default(now())
+  totalCost     Float         @default(0)
+  receiverName  String        // Nama Admin/Kasir yang menerima
+  notes         String?
+  userId        String?
+  user          User?         @relation(fields: [userId], references: [id])
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  items         StockInItem[]
+
+  @@map("stock_ins")
+}
+
+model StockInItem {
+  id          String   @id @default(uuid())
+  stockInId   String
+  stockIn     StockIn  @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  quantity    Int      // Kuantitas unit yang masuk
+  costPrice   Float    // Harga modal satuan dari invoice
+  subtotal    Float    // quantity * costPrice
+
+  @@map("stock_in_items")
+}
+
+// -----------------------------------------------------------
+// 6. TRANSAKSI KASIR ATOMIK & RIWAYAT VOID [Sprint 3.4 & 3.5]
+// -----------------------------------------------------------
+model Transaction {
+  id            String            @id @default(uuid())
+  invoiceNumber String            @unique // Contoh: TRX-20261118-001
+  date          DateTime          @default(now())
+  cashierName   String
+  userId        String?
+  user          User?             @relation(fields: [userId], references: [id])
+
+  customerId    String?
+  customer      Customer?         @relation(fields: [customerId], references: [id])
+  customerName  String            // Disimpan permanen untuk historis
+  plateNumber   String            // Disimpan permanen untuk cetak struk
+
+  vehicleId     String?
+  vehicle       Vehicle?          @relation(fields: [vehicleId], references: [id])
+
+  customerType  String            @default("UMUM") // "TERDAFTAR" atau "UMUM"
+  subtotal      Float
+  discount      Float             @default(0)
+  total         Float
+  paymentMethod String            @default("TUNAI") // "TUNAI", "QRIS", "TRANSFER"
+  amountPaid    Float             // Jumlah uang yang dibayarkan
+  change        Float             @default(0) // Uang kembalian
+
+  status        String            @default("LUNAS") // "LUNAS" atau "VOID"
+  voidReason    String?           // Alasan pembatalan jika di-void
+  voidAt        DateTime?         // Waktu pembatalan transaksi
+  voidBy        String?           // Nama yang membatalkan
+
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  items          TransactionItem[]
+  serviceRecords ServiceRecord[]
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id            String       @id @default(uuid())
+  transactionId String
+  transaction   Transaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  itemType      String       // "PRODUCT" atau "SERVICE"
+
+  productId     String?
+  product       Product?     @relation(fields: [productId], references: [id])
+
+  serviceId     String?
+  service       Service?     @relation(fields: [serviceId], references: [id])
+
+  itemName      String       // Disimpan independen agar tetap ada jika produk dihapus
+  itemCategory  String?
+  price         Float        // Harga satuan saat transaksi dilakukan
+  quantity      Int          @default(1)
+  subtotal      Float        // price * quantity
+
+  @@map("transaction_items")
+}
+
+// -----------------------------------------------------------
+// 7. RIWAYAT SERVIS & PENGINGAT GANTI OLI [Sprint 4.1]
+// -----------------------------------------------------------
+model ServiceRecord {
+  id              String       @id @default(uuid())
+  vehicleId       String
+  vehicle         Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  customerId      String?
+  customer        Customer?    @relation(fields: [customerId], references: [id])
+  transactionId   String?
+  transaction     Transaction? @relation(fields: [transactionId], references: [id])
+
+  serviceDate     DateTime     @default(now())
+  serviceType     String       // "Ganti Oli Mesin", "Tambal Tip Top", "Servis Berkala"
+  currentKm       Int?         // Kilometer odometer saat servis
+  nextServiceKm   Int?         // Estimasi kilometer servis berikutnya (+2.000 km)
+  nextServiceDate DateTime     // Estimasi tanggal ganti oli berikutnya (+30-45 hari)
+  oilBrand        String?      // Merk oli yang digunakan (misal: Yamalube Matic, Shell Advance)
+  technician      String?      // Nama teknisi yang mengerjakan
+  notes           String?      // Catatan kondisi ban/mesin
+  status          String       @default("UPCOMING") // "UPCOMING" (Aman), "DUE" (Jatuh Tempo), "COMPLETED" (Sudah Dilayani)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("service_records")
+}
