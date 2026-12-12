@@ -10,7 +10,7 @@ Sistem informasi berbasis web yang responsif untuk mengelola transaksi penjualan
 
 ## Tim Pengembang (Kelompok 18 - MPPL)
 
-- **Dosen Pengampu:** Ibu Cut Alna Fadila
+- **Dosen Pengampu:** Ibu Cut Alna Fadhilla TA
 - **Sponsor / Pemilik Usaha:** Furqan Nul Fatah (Owner Klinik Ban Langsa)
 
 <table>
