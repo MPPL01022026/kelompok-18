@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkshop } from '../../context/WorkshopContext';
 import { reportApi } from '../../services/api';
+import { assetUrl } from '../../utils/assetUrl';
 import {
   IconReceipt,
   IconPrinter,
@@ -10,7 +11,7 @@ import {
   IconBarChart
 } from '../common/Icons';
 
-const logo = "/logo-klinik-ban.png";
+const logo = assetUrl('/logo-klinik-ban.png');
 
 export default function ReportsAndAnalytics() {
   const { transactions, isBackendConnected, currentUser } = useWorkshop();
@@ -172,7 +173,6 @@ export default function ReportsAndAnalytics() {
       {/* ========================================================= */}
       <div className="module-header no-print">
         <div>
-          <div className="badge-sprint">Sprint 4 · Modul [4.4]</div>
           <h1 className="module-title">Laporan Penjualan &amp; Pendapatan Jasa</h1>
           <p className="module-desc">
             Rekapitulasi keuangan komprehensif: penjualan ban dan oli, margin laba kotor suku cadang, rekap pendapatan teknisi, serta rekap metode pembayaran kasir.
