@@ -21,19 +21,18 @@ import DashboardStats from './components/Sprint4/DashboardStats';
 import ReportsAndAnalytics from './components/Sprint4/ReportsAndAnalytics';
 import ServiceHistoryAndOilReminder from './components/Sprint4/ServiceHistoryAndOilReminder';
 
-import { IconCheck, IconAlertTriangle, IconUsers } from './components/common/Icons';
-
-const logo = "/logo-klinik-ban.png";
+import ToastNotification from './components/common/ToastNotification';
 
 function AppContent() {
   const {
     activeTab,
     setActiveTab,
     toast,
+    showToast,
+    dismissToast,
     currentUser,
     loginModalOpen,
-    closeLoginModal,
-    openLoginModal
+    closeLoginModal
   } = useWorkshop();
 
   // Tampilan Default:
@@ -42,6 +41,22 @@ function AppContent() {
   const [showLanding, setShowLanding] = useState(() => !currentUser);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  const handleLoginSuccess = (loggedInUser) => {
+    setActiveTab('dashboard');
+    setShowLanding(false);
+
+    const user = loggedInUser || currentUser;
+    if (user) {
+      showToast({
+        type: 'auth-success',
+        title: `Selamat Datang, ${user.name || user.username}!`,
+        message: '',
+        badge: '',
+        duration: 4500
+      });
+    }
+  };
+
   // Jika sesi login berakhir/logout, kembalikan ke Profil Website Bengkel
   useEffect(() => {
     if (!currentUser) {
@@ -49,29 +64,31 @@ function AppContent() {
     }
   }, [currentUser]);
 
+  // Sembunyikan scrollbar khusus pada tampilan sistem agar lebih luas & clean (kecuali tabel)
+  useEffect(() => {
+    const isInSystem = !showLanding;
+    document.documentElement.classList.toggle('system-scroll-hidden', isInSystem);
+    document.body.classList.toggle('system-scroll-hidden', isInSystem);
+    return () => {
+      document.documentElement.classList.remove('system-scroll-hidden');
+      document.body.classList.remove('system-scroll-hidden');
+    };
+  }, [showLanding]);
+
   // =========================================================================
   // VIEW 1: PROFIL WEBSITE KLINIK BAN LANGSA (LANDING PAGE - TANPA SIDEBAR)
   // =========================================================================
   if (showLanding) {
     return (
       <>
-        {/* Floating Toast Notification */}
-        {toast && (
-          <div className={`app-toast-banner ${toast.type}`}>
-            {toast.type === 'warning' ? (
-              <IconAlertTriangle size={18} />
-            ) : (
-              <IconCheck size={18} />
-            )}
-            <span>{toast.message}</span>
-          </div>
-        )}
+        {/* Floating Branded Notification */}
+        <ToastNotification toast={toast} onDismiss={dismissToast} inSystem={false} />
 
         {/* Global Login Modal */}
         <LoginModal
           isOpen={loginModalOpen}
           onClose={closeLoginModal}
-          onLoginSuccess={() => setShowLanding(false)}
+          onLoginSuccess={handleLoginSuccess}
         />
 
         {/* Landing Page Lengkap dengan Foto Asli Bengkel, Layanan & Produk */}
@@ -107,23 +124,14 @@ function AppContent() {
           showLanding={false}
         />
 
-        {/* Floating Toast Notification */}
-        {toast && (
-          <div className={`app-toast-banner ${toast.type}`}>
-            {toast.type === 'warning' ? (
-              <IconAlertTriangle size={18} />
-            ) : (
-              <IconCheck size={18} />
-            )}
-            <span>{toast.message}</span>
-          </div>
-        )}
+        {/* Floating Branded Notification */}
+        <ToastNotification toast={toast} onDismiss={dismissToast} inSystem={true} />
 
         {/* Global Login Modal */}
         <LoginModal
           isOpen={loginModalOpen}
           onClose={closeLoginModal}
-          onLoginSuccess={() => setShowLanding(false)}
+          onLoginSuccess={handleLoginSuccess}
         />
 
         {/* Modal Cetak Nota / Struk Kasir */}
@@ -131,25 +139,25 @@ function AppContent() {
 
         {/* MAIN BODY SISTEM BENGKEL */}
         <main className="app-page-body">
-          {/* SPRINT 4 VIEWS */}
+          {/* ANALITIK & LAPORAN */}
           {activeTab === 'dashboard' && <DashboardStats />}
           {activeTab === 'reports' && <ReportsAndAnalytics />}
           {activeTab === 'service-reminders' && <ServiceHistoryAndOilReminder />}
 
-          {/* SPRINT 3 VIEWS */}
+          {/* KASIR & INVENTARIS */}
           {activeTab === 'pos' && <CashierPOS />}
           {activeTab === 'inventory' && <StockManagement />}
           {activeTab === 'history' && <TransactionHistory />}
 
-          {/* SPRINT 2 VIEWS */}
+          {/* MASTER DATA */}
           {activeTab === 'products' && <MasterProducts />}
           {activeTab === 'services' && <MasterServices />}
           {activeTab === 'customers' && <MasterCustomers />}
         </main>
 
         <footer className="site-footer">
-          <span>Klinik Ban Langsa · Kelompok 18 (MPPL)</span>
-          <span>Sistem Informasi Penjualan, Stok, dan Layanan &copy; {new Date().getFullYear()}</span>
+          <span>Klinik Ban Langsa · Sistem Manajemen Operasional Bengkel</span>
+          <span>Manajemen Penjualan, Inventaris &amp; Layanan Resmi &copy; {new Date().getFullYear()}</span>
         </footer>
       </div>
     </div>

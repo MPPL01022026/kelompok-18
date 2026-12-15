@@ -2,37 +2,36 @@ import React from 'react';
 import { useWorkshop } from '../context/WorkshopContext';
 import {
   IconMenu,
-  IconShoppingCart,
-  IconAlertTriangle,
   IconUsers,
   IconLogOut
 } from './common/Icons';
 
-export default function Topbar({ onToggleSidebar, onToggleLanding, showLanding }) {
+export default function Topbar({ onToggleSidebar }) {
   const {
     activeTab,
-    setActiveTab,
-    lowStockProducts,
-    cart,
-    isBackendConnected,
     currentUser,
     logoutUser,
     openLoginModal
   } = useWorkshop();
 
-  const totalCartCount = cart.reduce((acc, item) => acc + item.qty, 0);
-
   const tabTitles = {
-    dashboard: 'Dashboard & Statistik Bengkel',
-    pos: 'Point of Sale (Kasir Kasir)',
-    history: 'Riwayat Transaksi & Void',
+    dashboard: 'Dashboard & Statistik',
+    pos: 'Kasir Point of Sale',
+    history: 'Riwayat Transaksi',
     inventory: 'Manajemen Stok & Pemasok',
-    products: 'Katalog Produk Ban & Oli',
+    products: 'Katalog Ban & Oli',
     services: 'Tarif Layanan Servis',
-    customers: 'Master Data Pelanggan',
-    'service-reminders': 'Riwayat Servis & Reminder Oli',
-    reports: 'Laporan Penjualan & Keuangan'
+    customers: 'Pelanggan & Kendaraan',
+    'service-reminders': 'Riwayat Servis & Oli',
+    reports: 'Laporan Penjualan'
   };
+
+  const userInitials = (currentUser?.name || currentUser?.username || 'KB')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
 
   return (
     <header className="app-topbar">
@@ -41,67 +40,40 @@ export default function Topbar({ onToggleSidebar, onToggleLanding, showLanding }
           type="button"
           className="btn-hamburger"
           onClick={onToggleSidebar}
-          title="Buka Menu Navigasi"
+          aria-label="Buka Menu Navigasi"
         >
-          <IconMenu size={20} />
+          <IconMenu size={19} />
         </button>
 
-        <div className="topbar-breadcrumb">
-          <span className="breadcrumb-brand">Klinik Ban Langsa</span>
+        <nav className="topbar-breadcrumb" aria-label="Breadcrumb">
+          <span className="breadcrumb-brand">Klinik Ban</span>
           <span className="breadcrumb-separator">/</span>
           <h2 className="breadcrumb-current">
             {tabTitles[activeTab] || 'Sistem Bengkel'}
           </h2>
-        </div>
+        </nav>
       </div>
 
       <div className="topbar-right">
-        {/* Database Online / Standalone Pill */}
-        <div
-          className={`badge-db-status ${isBackendConnected ? 'online' : 'offline'}`}
-          title={isBackendConnected ? 'Database SQLite/PostgreSQL REST API Terhubung Normal' : 'Mode Standalone'}
-        >
-          <span className="db-dot" />
-          <span className="db-text">{isBackendConnected ? 'DB Online' : 'Standalone'}</span>
-        </div>
-
-        {/* Low Stock Alert Button */}
-        {lowStockProducts.length > 0 && (
-          <button
-            type="button"
-            className="badge-stock-alert"
-            onClick={() => setActiveTab('inventory')}
-            title="Klik untuk melihat produk dengan stok menipis"
-          >
-            <IconAlertTriangle size={16} />
-            <span>{lowStockProducts.length} Kritis</span>
-          </button>
-        )}
-
-        {/* Quick Cart Pill */}
-        <button
-          type="button"
-          className={`badge-cart-pill ${totalCartCount > 0 ? 'has-items' : ''}`}
-          onClick={() => setActiveTab('pos')}
-          title="Lihat Keranjang Kasir"
-        >
-          <IconShoppingCart size={17} />
-          <span>Kasir</span>
-          {totalCartCount > 0 && <span className="cart-counter">{totalCartCount}</span>}
-        </button>
-
-        {/* User Auth Button / Badge */}
         {currentUser ? (
-          <div className="topbar-user-badge">
-            <span className="user-name-tag">{currentUser.name || currentUser.username}</span>
-            <span className={`user-role-badge ${currentUser.role.toLowerCase()}`}>{currentUser.role}</span>
+          <div className="topbar-account">
+            <div className="topbar-avatar" aria-hidden="true">
+              {userInitials}
+            </div>
+            <div className="topbar-user-info">
+              <span className="topbar-user-name">{currentUser.name || currentUser.username}</span>
+              <span className={`topbar-user-role ${(currentUser.role || '').toLowerCase()}`}>
+                {currentUser.role === 'ADMIN' ? 'Owner' : currentUser.role}
+              </span>
+            </div>
             <button
               type="button"
-              className="btn-topbar-logout"
+              className="topbar-logout-btn"
               onClick={logoutUser}
-              title="Logout / Keluar Akun"
+              title="Keluar Akun"
+              aria-label="Keluar Akun"
             >
-              <IconLogOut size={14} />
+              <IconLogOut size={15} />
             </button>
           </div>
         ) : (
@@ -109,10 +81,9 @@ export default function Topbar({ onToggleSidebar, onToggleLanding, showLanding }
             type="button"
             className="btn-topbar-login"
             onClick={openLoginModal}
-            title="Masuk ke Akun Admin / Kasir"
           >
-            <IconUsers size={16} />
-            <span>Login Akun</span>
+            <IconUsers size={15} />
+            <span>Masuk</span>
           </button>
         )}
       </div>

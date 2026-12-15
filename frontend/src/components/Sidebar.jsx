@@ -1,5 +1,6 @@
 import React from 'react';
 import { useWorkshop } from '../context/WorkshopContext';
+import { assetUrl } from '../utils/assetUrl';
 import {
   IconLayoutDashboard,
   IconShoppingCart,
@@ -10,17 +11,16 @@ import {
   IconUsers,
   IconClock,
   IconBarChart,
-  IconShield,
   IconClose,
   IconLogOut
 } from './common/Icons';
 
-export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding }) {
+const LOGO_URL = assetUrl('/logo-klinik-ban.png');
+
+export default function Sidebar({ isOpen, onClose, showLanding }) {
   const {
     activeTab,
     setActiveTab,
-    activeRole,
-    setActiveRole,
     lowStockProducts,
     cart,
     currentUser,
@@ -28,6 +28,13 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
   } = useWorkshop();
 
   const totalCartCount = cart.reduce((acc, item) => acc + item.qty, 0);
+
+  const userInitials = (currentUser?.name || currentUser?.username || 'KB')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
 
   const handleNavClick = (tabId) => {
     setActiveTab(tabId);
@@ -38,7 +45,7 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
     {
       group: 'UTAMA',
       items: [
-        { id: 'dashboard', label: 'Dashboard Analitik', icon: <IconLayoutDashboard size={18} /> }
+        { id: 'dashboard', label: 'Dashboard Analitik', icon: <IconLayoutDashboard size={17} /> }
       ]
     },
     {
@@ -47,11 +54,11 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
         {
           id: 'pos',
           label: 'Kasir POS',
-          icon: <IconShoppingCart size={18} />,
+          icon: <IconShoppingCart size={17} />,
           badge: totalCartCount > 0 ? totalCartCount : null,
           badgeType: 'primary'
         },
-        { id: 'history', label: 'Riwayat & Void Transaksi', icon: <IconReceipt size={18} /> }
+        { id: 'history', label: 'Riwayat & Void Transaksi', icon: <IconReceipt size={17} /> }
       ]
     },
     {
@@ -60,25 +67,25 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
         {
           id: 'inventory',
           label: 'Stok Masuk & Alert',
-          icon: <IconPackagePlus size={18} />,
+          icon: <IconPackagePlus size={17} />,
           badge: lowStockProducts.length > 0 ? `${lowStockProducts.length} Kritis` : null,
           badgeType: 'danger'
         },
-        { id: 'products', label: 'Katalog Ban & Oli', icon: <IconBox size={18} /> },
-        { id: 'services', label: 'Tarif Layanan Servis', icon: <IconWrench size={18} /> }
+        { id: 'products', label: 'Katalog Ban & Oli', icon: <IconBox size={17} /> },
+        { id: 'services', label: 'Tarif Layanan Servis', icon: <IconWrench size={17} /> }
       ]
     },
     {
       group: 'PELANGGAN & JADWAL',
       items: [
-        { id: 'customers', label: 'Pelanggan & Kendaraan', icon: <IconUsers size={18} /> },
-        { id: 'service-reminders', label: 'Reminder Ganti Oli', icon: <IconClock size={18} /> }
+        { id: 'customers', label: 'Pelanggan & Kendaraan', icon: <IconUsers size={17} /> },
+        { id: 'service-reminders', label: 'Reminder Ganti Oli', icon: <IconClock size={17} /> }
       ]
     },
     {
       group: 'LAPORAN & KEUANGAN',
       items: [
-        { id: 'reports', label: 'Laporan Penjualan', icon: <IconBarChart size={18} /> }
+        { id: 'reports', label: 'Laporan Penjualan', icon: <IconBarChart size={17} /> }
       ]
     }
   ];
@@ -88,25 +95,39 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
       {/* Mobile Backdrop Overlay */}
       {isOpen && <div className="sidebar-backdrop" onClick={onClose} />}
 
-      <aside className={`app-sidebar ${isOpen ? 'sidebar-open' : ''}`}>
-        {/* Sidebar Brand Header */}
+      <aside className={`app-sidebar ${isOpen ? 'sidebar-open' : ''}`} aria-label="Menu Navigasi Utama">
+        {/* Sidebar Brand Header (height matches Topbar 60px) */}
         <div className="sidebar-header">
-          <div className="sidebar-brand" onClick={() => handleNavClick('dashboard')}>
-            <span className="brand-logo-mark">KB</span>
+          <button
+            type="button"
+            className="sidebar-brand"
+            onClick={() => handleNavClick('dashboard')}
+          >
+            <img
+              src={LOGO_URL}
+              alt="Logo Klinik Ban Langsa"
+              className="brand-logo-img"
+            />
             <div className="brand-text">
-              <span className="brand-name">KLINIK BAN</span>
-              <span className="brand-tagline">Langsa · Workshop ERP</span>
+              <span className="brand-name">Klinik Ban</span>
+              <span className="brand-tagline">Langsa • Panel Usaha</span>
             </div>
-          </div>
-          <button type="button" className="btn-close-sidebar" onClick={onClose}>
-            <IconClose size={20} />
+          </button>
+
+          <button
+            type="button"
+            className="btn-close-sidebar"
+            onClick={onClose}
+            aria-label="Tutup Menu Navigasi"
+          >
+            <IconClose size={19} />
           </button>
         </div>
 
         {/* Navigation Sections */}
-        <div className="sidebar-nav-scroll">
-          {navSections.map((section, sIdx) => (
-            <div key={sIdx} className="nav-section-group">
+        <nav className="sidebar-nav-scroll">
+          {navSections.map((section) => (
+            <div key={section.group} className="nav-section-group">
               <div className="nav-section-title">{section.group}</div>
               <div className="nav-items-list">
                 {section.items.map((item) => {
@@ -117,6 +138,7 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
                       type="button"
                       className={`nav-item-btn ${isActive ? 'active' : ''}`}
                       onClick={() => handleNavClick(item.id)}
+                      aria-current={isActive ? 'page' : undefined}
                     >
                       <span className="nav-icon">{item.icon}</span>
                       <span className="nav-label">{item.label}</span>
@@ -131,56 +153,36 @@ export default function Sidebar({ isOpen, onClose, onToggleLanding, showLanding 
               </div>
             </div>
           ))}
-        </div>
+        </nav>
 
-        {/* Sidebar Footer: User / Role Info & Switcher */}
-        <div className="sidebar-footer">
-          <div className="role-switch-pill">
-            <IconShield size={15} />
-            <span>Peran:</span>
-            <select
-              value={activeRole}
-              onChange={(e) => setActiveRole(e.target.value)}
-              className="role-dropdown-select"
-            >
-              <option value="admin">Pemilik (Admin)</option>
-              <option value="kasir">Kasir</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            className="btn-switch-landing-sidebar"
-            onClick={() => {
-              onToggleLanding();
-              if (onClose) onClose();
-            }}
-          >
-            🌐 Lihat Profil Website →
-          </button>
-
-          {currentUser && (
+        {/* Sidebar Footer */}
+        {currentUser && (
+          <div className="sidebar-footer">
             <div className="sidebar-user-card">
-              <div className="user-avatar-initials">
-                {currentUser.username.slice(0, 2).toUpperCase()}
+              <div className="user-avatar-initials" aria-hidden="true">
+                {userInitials}
               </div>
               <div className="user-details">
-                <span className="user-display-name">{currentUser.name || currentUser.username}</span>
-                <span className="user-role-tag">{currentUser.role}</span>
+                <span className="user-display-name" title={currentUser.name || currentUser.username}>
+                  {currentUser.name || currentUser.username}
+                </span>
+                <span className="user-role-tag">
+                  {currentUser.role === 'ADMIN' ? 'Owner / Admin' : currentUser.role}
+                </span>
               </div>
               <button
                 type="button"
                 className="btn-logout-sidebar"
                 onClick={logoutUser}
                 title="Keluar (Logout)"
+                aria-label="Keluar (Logout)"
               >
-                <IconLogOut size={16} />
+                <IconLogOut size={15} />
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
     </>
   );
 }
-
