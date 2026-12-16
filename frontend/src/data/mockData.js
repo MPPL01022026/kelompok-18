@@ -251,7 +251,7 @@ export const initialCustomers = [
   },
   {
     id: 'CUST-005',
-    nama: 'Ibu Cut Alna Fadila',
+    nama: 'Ibu Rahmawati',
     noHp: '0811-6800-1234',
     alamat: 'Paya Bujok Beuramo, Kota Langsa',
     platNomor: 'BL 1205 QA',

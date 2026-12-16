@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   initialProducts,
   initialServices,
@@ -12,7 +12,8 @@ import {
   serviceApi,
   customerApi,
   stockApi,
-  transactionApi
+  transactionApi,
+  hasConfiguredBackend
 } from '../services/api';
 
 const WorkshopContext = createContext();
@@ -133,17 +134,61 @@ export function WorkshopProvider({ children }) {
 
   // Toast / Notification banner
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type, id: Date.now() });
-    setTimeout(() => {
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((messageOrConfig, type = 'success') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+
+    const isObj = typeof messageOrConfig === 'object' && messageOrConfig !== null;
+    const payload = isObj
+      ? {
+          id: Date.now(),
+          type: messageOrConfig.type || type || 'success',
+          title: messageOrConfig.title || '',
+          message: messageOrConfig.message || '',
+          badge: messageOrConfig.badge || '',
+          duration: messageOrConfig.duration || 4200
+        }
+      : {
+          id: Date.now(),
+          type,
+          title: type === 'warning' ? 'Perhatian Sistem' : 'Berhasil Diproses',
+          message: String(messageOrConfig || ''),
+          badge: '',
+          duration: 4000
+        };
+
+    setToast(payload);
+    toastTimerRef.current = setTimeout(() => {
       setToast(null);
-    }, 4000);
-  };
+      toastTimerRef.current = null;
+    }, payload.duration);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Sync initial data from Backend API on mount
   useEffect(() => {
     const checkAndFetchBackend = async () => {
+      if (!hasConfiguredBackend) {
+        setIsBackendConnected(false);
+        return;
+      }
+
       try {
         const prodRes = await productApi.getAll();
         if (prodRes && prodRes.data) {
@@ -747,25 +792,37 @@ export function WorkshopProvider({ children }) {
   };
 
   // Real Authentication with Standalone Offline Fallback [Sprint 2.5]
-  const loginUser = async (username, password) => {
+  const loginUser = async (username, password, options = {}) => {
+    const { silentToast = false } = options;
     const cleanUser = (username || '').toLowerCase().trim();
     const cleanPass = (password || '').trim();
 
     // 1. Coba koneksi ke backend REST API jika aktif
-    try {
-      const res = await authApi.login({ username: cleanUser, password: cleanPass });
-      if (res && res.data) {
-        localStorage.setItem('token', res.data.token);
-        localStorage.setItem('kb_current_user', JSON.stringify(res.data.user));
-        setCurrentUser(res.data.user);
-        const role = res.data.user.role.toLowerCase();
-        setActiveRole(role);
-        setIsBackendConnected(true);
-        showToast(res.message || `Login berhasil sebagai ${res.data.user.role} (Online Database).`);
-        return true;
+    if (hasConfiguredBackend) {
+      try {
+        const res = await authApi.login({ username: cleanUser, password: cleanPass });
+        if (res && res.data) {
+          localStorage.setItem('token', res.data.token);
+          localStorage.setItem('kb_current_user', JSON.stringify(res.data.user));
+          setCurrentUser(res.data.user);
+          const role = res.data.user.role.toLowerCase();
+          setActiveRole(role);
+          setIsBackendConnected(true);
+          if (!silentToast) {
+            const roleLabel = role === 'admin' ? 'Owner / Admin' : 'Kasir POS';
+            showToast({
+              type: 'auth-success',
+              title: `Selamat Datang, ${res.data.user.name || res.data.user.username}!`,
+              message: `Autentikasi berhasil sebagai ${roleLabel}. Sistem operasional bengkel siap digunakan.`,
+              badge: 'Database Online',
+              duration: 5000
+            });
+          }
+          return true;
+        }
+      } catch (e) {
+        console.warn('Backend REST API belum aktif atau koneksi gagal, mengaktifkan autentikasi demo mandiri:', e.message);
       }
-    } catch (e) {
-      console.warn('Backend REST API belum aktif atau koneksi gagal, mengaktifkan autentikasi demo mandiri:', e.message);
     }
 
     // 2. Standalone Fallback Authentication (Akun Resmi Sistem Demo)
@@ -781,7 +838,15 @@ export function WorkshopProvider({ children }) {
       localStorage.setItem('kb_current_user', JSON.stringify(adminUser));
       setCurrentUser(adminUser);
       setActiveRole('admin');
-      showToast('Login berhasil sebagai ADMIN (Mode Standalone Offline).', 'success');
+      if (!silentToast) {
+        showToast({
+          type: 'auth-success',
+          title: `Selamat Datang, ${adminUser.name}!`,
+          message: '',
+          badge: '',
+          duration: 4500
+        });
+      }
       return true;
     } else if (cleanUser === 'kasir' && cleanPass === 'kasir123') {
       const kasirUser = {
@@ -795,10 +860,26 @@ export function WorkshopProvider({ children }) {
       localStorage.setItem('kb_current_user', JSON.stringify(kasirUser));
       setCurrentUser(kasirUser);
       setActiveRole('kasir');
-      showToast('Login berhasil sebagai KASIR (Mode Standalone Offline).', 'success');
+      if (!silentToast) {
+        showToast({
+          type: 'auth-success',
+          title: `Selamat Datang, ${kasirUser.name}!`,
+          message: '',
+          badge: '',
+          duration: 4500
+        });
+      }
       return true;
     } else {
-      showToast('Kombinasi username atau password salah. Cek akun demo: admin / admin123 atau kasir / kasir123.', 'warning');
+      if (!silentToast) {
+        showToast({
+          type: 'auth-error',
+          title: 'Autentikasi Akun Gagal',
+          message: 'Username atau kata sandi tidak cocok. Periksa kembali kredensial akun Klinik Ban Anda.',
+          badge: 'Akses Ditolak',
+          duration: 4800
+        });
+      }
       return false;
     }
   };
@@ -865,7 +946,8 @@ export function WorkshopProvider({ children }) {
     closeLoginModal,
     // Toast
     toast,
-    showToast
+    showToast,
+    dismissToast
   };
 
   return (
