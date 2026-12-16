@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useWorkshop } from '../../context/WorkshopContext';
+import { getCatalogItemMedia } from '../../utils/catalogMedia';
 import {
   IconShoppingCart,
   IconSearch,
@@ -8,9 +9,8 @@ import {
   IconUsers,
   IconReceipt,
   IconClose,
-  IconSmartphone,
-  IconAlertTriangle,
-  IconCheck
+  IconCheck,
+  IconClock
 } from '../common/Icons';
 
 export default function CashierPOS() {
@@ -29,68 +29,115 @@ export default function CashierPOS() {
     setWalkInName,
     walkInPlate,
     setWalkInPlate,
-    completeTransaction,
-    activeRole
+    completeTransaction
   } = useWorkshop();
 
   const [activeCatalogTab, setActiveCatalogTab] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  
+
   // Checkout Modal State
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('Tunai');
   const [amountPaid, setAmountPaid] = useState('');
   const [discount, setDiscount] = useState(0);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
 
   const formatRp = (num) => 'Rp ' + Number(num || 0).toLocaleString('id-ID');
 
-  // Combined Catalog
-  const catalogItems = [
-    ...products.map((p) => ({ ...p, type: 'produk' })),
-    ...services.map((s) => ({ ...s, type: 'layanan' }))
-  ];
+  const catalogItems = useMemo(
+    () => [
+      ...products.map((p) => ({ ...p, type: 'produk' })),
+      ...services.map((s) => ({ ...s, type: 'layanan' }))
+    ],
+    [products, services]
+  );
 
-  const filteredItems = catalogItems.filter((item) => {
-    const isProduct = item.type === 'produk';
-    const matchesTab =
-      activeCatalogTab === 'Semua' ||
-      (activeCatalogTab === 'Jasa Servis' && item.type === 'layanan') ||
-      (isProduct && item.kategori === activeCatalogTab);
+  const categoryCounts = useMemo(() => {
+    const counts = {
+      Semua: catalogItems.length,
+      'Ban Luar': 0,
+      'Ban Dalam': 0,
+      Oli: 0,
+      'Jasa Servis': services.length
+    };
+    products.forEach((p) => {
+      if (counts[p.kategori] !== undefined) {
+        counts[p.kategori] += 1;
+      }
+    });
+    return counts;
+  }, [catalogItems, products, services]);
 
-    const matchesSearch =
-      item.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.merk && item.merk.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (item.kategori && item.kategori.toLowerCase().includes(searchQuery.toLowerCase()));
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return catalogItems.filter((item) => {
+      const isProduct = item.type === 'produk';
+      const matchesTab =
+        activeCatalogTab === 'Semua' ||
+        (activeCatalogTab === 'Jasa Servis' && !isProduct) ||
+        (isProduct && item.kategori === activeCatalogTab);
 
-    return matchesTab && matchesSearch;
-  });
+      const matchesSearch =
+        !q ||
+        (item.nama || '').toLowerCase().includes(q) ||
+        (item.merk || '').toLowerCase().includes(q) ||
+        (item.spesifikasi || '').toLowerCase().includes(q) ||
+        (item.kategori || '').toLowerCase().includes(q);
+
+      return matchesTab && matchesSearch;
+    });
+  }, [catalogItems, activeCatalogTab, searchQuery]);
 
   const cartSubtotal = cart.reduce((acc, item) => acc + item.subtotal, 0);
-  const cartTotal = Math.max(0, cartSubtotal - discount);
+  const discountNum = Math.max(0, Math.min(cartSubtotal, Number(discount) || 0));
+  const finalTotal = Math.max(0, cartSubtotal - discountNum);
   const totalItemCount = cart.reduce((acc, item) => acc + item.qty, 0);
+
+  useEffect(() => {
+    if (!checkoutModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !checkoutLoading) {
+        setCheckoutModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [checkoutModalOpen, checkoutLoading]);
 
   const openCheckout = () => {
     if (cart.length === 0) return;
     setDiscount(0);
-    setAmountPaid(cartTotal);
+    setAmountPaid(cartSubtotal);
     setPaymentMethod('Tunai');
     setCheckoutModalOpen(true);
   };
 
-  const handleFinishPayment = (e) => {
+  const handleDiscountChange = (val) => {
+    const numeric = Math.max(0, Number(val) || 0);
+    const clamped = Math.min(cartSubtotal, numeric);
+    setDiscount(clamped);
+    const updatedTotal = Math.max(0, cartSubtotal - clamped);
+    if (paymentMethod === 'Tunai' && Number(amountPaid) === finalTotal) {
+      setAmountPaid(updatedTotal);
+    }
+  };
+
+  const handleFinishPayment = async (e) => {
     e.preventDefault();
-    const paidNum = paymentMethod === 'Tunai' ? Number(amountPaid) : cartTotal;
-    if (paymentMethod === 'Tunai' && paidNum < cartTotal) {
-      alert('Uang yang dibayarkan kurang dari total tagihan!');
+    if (checkoutLoading) return;
+    const paidNum = paymentMethod === 'Tunai' ? Number(amountPaid) : finalTotal;
+    if (paymentMethod === 'Tunai' && paidNum < finalTotal) {
       return;
     }
 
-    const tx = completeTransaction({
+    setCheckoutLoading(true);
+    const tx = await completeTransaction({
       paymentMethod,
       amountPaid: paidNum,
-      discount: Number(discount) || 0
+      discount: discountNum
     });
+    setCheckoutLoading(false);
 
     if (tx) {
       setCheckoutModalOpen(false);
@@ -98,185 +145,255 @@ export default function CashierPOS() {
     }
   };
 
-  const setExactPayment = (amount) => {
-    setAmountPaid(amount);
-  };
+  const tabOptions = ['Semua', 'Ban Luar', 'Ban Dalam', 'Oli', 'Jasa Servis'];
 
   return (
     <div className="pos-container">
-      {/* Banner Sprint Info */}
+      {/* Header Kasir POS */}
       <div className="pos-top-info">
         <div className="pos-info-left">
-          <span className="badge-sprint">Sprint 3 · Modul [3.3 &amp; 3.4]</span>
           <h1 className="pos-main-title">Point of Sale (Kasir Bengkel)</h1>
           <p className="pos-main-sub">
-            Dirancang responsif untuk kasir di Desktop &amp; Smartphone HP. Transaksi atomik otomatis memotong stok barang.
+            Etalase produk &amp; layanan bengkel. Klik kartu item untuk menambahkan ke transaksi kasir secara langsung.
           </p>
         </div>
 
-        {/* Mobile View Indicator */}
         <div className="mobile-toggle-wrapper">
           <button
             type="button"
             className="btn-mobile-cart-toggle"
             onClick={() => setMobileCartOpen(!mobileCartOpen)}
           >
-            <IconShoppingCart size={20} />
-            <span>Keranjang Kasir</span>
+            <IconShoppingCart size={18} />
+            <span>Keranjang</span>
             <span className="cart-badge-count">{totalItemCount}</span>
           </button>
         </div>
       </div>
 
       <div className="pos-layout">
-        {/* LEFT COLUMN: Catalog (Products & Services) */}
+        {/* LEFT COLUMN: ETALASE CATALOG */}
         <div className="pos-catalog-panel">
-          {/* Search & Quick Category Filters */}
+          {/* Search & Category Tabs Bar */}
           <div className="pos-filter-area">
-            <div className="search-box">
-              <IconSearch size={18} className="search-icon" />
-              <input
-                type="text"
-                placeholder="Cari ban luar, oli, tambal tip top..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+            <div className="pos-filter-top-row">
+              <div className="search-box pos-search-box">
+                <IconSearch size={17} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Cari nama ban, merek (IRC, Maxxis), oli, atau jasa servis..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="pos-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Hapus pencarian"
+                  >
+                    <IconClose size={14} />
+                  </button>
+                )}
+              </div>
+
+              <span className="pos-result-counter">
+                <strong>{filteredItems.length}</strong> item ditampilkan
+              </span>
             </div>
 
-            <div className="catalog-tabs-scroll">
-              {['Semua', 'Ban Luar', 'Ban Dalam', 'Oli', 'Jasa Servis'].map((tab) => (
+            <div className="catalog-tabs-scroll" role="tablist" aria-label="Kategori Etalase">
+              {tabOptions.map((tab) => (
                 <button
                   key={tab}
                   type="button"
+                  role="tab"
+                  aria-selected={activeCatalogTab === tab}
                   className={`catalog-tab-btn ${activeCatalogTab === tab ? 'active' : ''}`}
                   onClick={() => setActiveCatalogTab(tab)}
                 >
-                  {tab}
+                  <span>{tab}</span>
+                  <span className="tab-count-badge">{categoryCounts[tab] ?? 0}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Catalog Grid */}
-          <div className="catalog-items-grid">
-            {filteredItems.map((item) => {
-              const isProd = item.type === 'produk';
-              const price = isProd ? item.hargaJual : item.tarif;
-              const isOutOfStock = isProd && item.stok <= 0;
-              const isLowStock = isProd && item.stok > 0 && item.stok <= item.stokMin;
-              const inCartCount = cart.find((c) => c.id === item.id)?.qty || 0;
-
-              return (
-                <div
-                  key={item.id}
-                  className={`catalog-item-card ${isOutOfStock ? 'out-of-stock' : ''} ${inCartCount > 0 ? 'selected-in-cart' : ''}`}
-                  onClick={() => !isOutOfStock && addToCart(item, item.type)}
-                >
-                  <div className="item-card-top">
-                    <span className={`item-type-badge ${isProd ? 'badge-prod' : 'badge-serv'}`}>
-                      {isProd ? item.kategori : 'Jasa Servis'}
-                    </span>
-                    {isProd && (
-                      <span className={`stock-pill ${isOutOfStock ? 'pill-empty' : isLowStock ? 'pill-low' : 'pill-safe'}`}>
-                        {isOutOfStock ? 'Habis' : `Stok: ${item.stok}`}
-                      </span>
-                    )}
-                  </div>
-
-                  <h4 className="item-name">{item.nama}</h4>
-                  {isProd ? (
-                    <div className="item-sub-spec">{item.spesifikasi}</div>
-                  ) : (
-                    <div className="item-sub-spec">⏱ ±{item.durasiMenit} menit · {item.keterangan?.slice(0, 48)}...</div>
-                  )}
-
-                  <div className="item-card-bottom">
-                    <span className="item-price">{formatRp(price)}</span>
-                    <button
-                      type="button"
-                      className="btn-add-item"
-                      disabled={isOutOfStock}
-                      title="Tambah ke Keranjang"
-                    >
-                      <IconPlus size={16} />
-                      {inCartCount > 0 && <span className="in-cart-indicator">{inCartCount}</span>}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN: POS Order Summary & Cart */}
-        <div className={`pos-cart-panel ${mobileCartOpen ? 'mobile-drawer-open' : ''}`}>
-          <div className="cart-header">
-            <div className="cart-header-title">
-              <IconShoppingCart size={20} />
-              <h2>Keranjang Kasir</h2>
-            </div>
-            {cart.length > 0 && (
+          {/* Showcase Cards Grid */}
+          {filteredItems.length === 0 ? (
+            <div className="pos-empty-catalog">
+              <IconSearch size={32} />
+              <h3>Produk atau layanan tidak ditemukan</h3>
+              <p>Coba kata kunci lain atau tampilkan semua kategori etalase.</p>
               <button
                 type="button"
-                className="btn-clear-cart"
-                onClick={clearCart}
-                title="Kosongkan Keranjang"
+                className="btn-secondary"
+                onClick={() => {
+                  setSearchQuery('');
+                  setActiveCatalogTab('Semua');
+                }}
               >
-                Kosongkan
+                Tampilkan Semua Item
               </button>
-            )}
-            <button
-              type="button"
-              className="btn-close-mobile-cart"
-              onClick={() => setMobileCartOpen(false)}
-            >
-              <IconClose size={20} />
-            </button>
+            </div>
+          ) : (
+            <div className="pos-etalase-grid">
+              {filteredItems.map((item) => {
+                const isProd = item.type === 'produk';
+                const price = isProd ? item.hargaJual : item.tarif;
+                const isOutOfStock = isProd && item.stok <= 0;
+                const isLowStock = isProd && item.stok > 0 && item.stok <= item.stokMin;
+                const inCartCount = cart.find((c) => c.id === item.id)?.qty || 0;
+                const media = getCatalogItemMedia(item, item.type);
+
+                return (
+                  <article
+                    key={item.id}
+                    role="button"
+                    tabIndex={isOutOfStock ? -1 : 0}
+                    aria-disabled={isOutOfStock}
+                    className={`pos-showcase-card ${isOutOfStock ? 'out-of-stock' : ''} ${
+                      inCartCount > 0 ? 'selected-in-cart' : ''
+                    }`}
+                    onClick={() => !isOutOfStock && addToCart(item, item.type)}
+                    onKeyDown={(e) => {
+                      if (!isOutOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        addToCart(item, item.type);
+                      }
+                    }}
+                  >
+                    {/* Etalase Visual Photo Header */}
+                    <div className="pos-showcase-media">
+                      <img
+                        src={media.src}
+                        alt={item.nama}
+                        loading="lazy"
+                        decoding="async"
+                        style={{ objectPosition: media.position }}
+                      />
+                      <span className={`pos-media-cat-badge ${isProd ? 'prod' : 'serv'}`}>
+                        {isProd ? item.kategori : 'Jasa Servis'}
+                      </span>
+
+                      {isProd ? (
+                        <span
+                          className={`pos-media-stock-pill ${
+                            isOutOfStock ? 'empty' : isLowStock ? 'low' : 'safe'
+                          }`}
+                        >
+                          {isOutOfStock ? 'Habis' : `Stok ${item.stok}`}
+                        </span>
+                      ) : (
+                        <span className="pos-media-dur-pill">
+                          <IconClock size={11} />
+                          <span>±{item.durasiMenit} mnt</span>
+                        </span>
+                      )}
+
+                      {inCartCount > 0 && (
+                        <span className="pos-in-cart-chip">{inCartCount}× di keranjang</span>
+                      )}
+                    </div>
+
+                    {/* Details */}
+                    <div className="pos-showcase-body">
+                      <span className="pos-showcase-brand">
+                        {isProd ? item.merk || 'Original' : item.kategori || 'Layanan Bengkel'}
+                      </span>
+                      <h4 className="pos-showcase-title">{item.nama}</h4>
+                      <p className="pos-showcase-spec">
+                        {isProd
+                          ? item.spesifikasi || 'Suku cadang resmi bergaransi'
+                          : item.keterangan || 'Dikerjakan mekanik berpengalaman'}
+                      </p>
+
+                      <div className="pos-showcase-footer">
+                        <span className="pos-showcase-price">{formatRp(price)}</span>
+                        <span className={`pos-showcase-add ${isOutOfStock ? 'disabled' : ''}`}>
+                          <IconPlus size={15} />
+                          <span>Tambah</span>
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT COLUMN: STICKY CASHIER REGISTER & CART */}
+        <aside className={`pos-cart-panel ${mobileCartOpen ? 'mobile-drawer-open' : ''}`}>
+          <div className="cart-header">
+            <div className="cart-header-title">
+              <IconShoppingCart size={18} />
+              <h2>Keranjang Kasir</h2>
+              {totalItemCount > 0 && <span className="cart-title-count">{totalItemCount}</span>}
+            </div>
+            <div className="cart-header-right">
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-clear-cart"
+                  onClick={clearCart}
+                  title="Kosongkan Keranjang"
+                >
+                  Kosongkan
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-close-mobile-cart"
+                onClick={() => setMobileCartOpen(false)}
+                aria-label="Tutup keranjang"
+              >
+                <IconClose size={20} />
+              </button>
+            </div>
           </div>
 
-          {/* Customer Selection Section */}
+          {/* Customer & Vehicle Selection */}
           <div className="pos-customer-box">
             <div className="customer-box-header">
-              <IconUsers size={16} />
-              <span>Data Pelanggan &amp; Kendaraan</span>
+              <IconUsers size={14} />
+              <span>Pelanggan &amp; Kendaraan</span>
             </div>
 
-            <div className="customer-select-row">
-              <select
-                value={selectedCustomer ? selectedCustomer.id : 'umum'}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'umum') {
-                    setSelectedCustomer(null);
-                  } else {
-                    const cust = customers.find((c) => c.id === val);
-                    setSelectedCustomer(cust || null);
-                  }
-                }}
-                className="customer-select-dropdown"
-              >
-                <option value="umum">Pelanggan Umum (Walk-in)</option>
-                <optgroup label="Pelanggan Terdaftar Bengkel:">
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nama} — {c.platNomor} ({c.kendaraan})
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
+            <select
+              value={selectedCustomer ? selectedCustomer.id : 'umum'}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'umum') {
+                  setSelectedCustomer(null);
+                } else {
+                  const cust = customers.find((c) => c.id === val);
+                  setSelectedCustomer(cust || null);
+                }
+              }}
+              className="customer-select-dropdown"
+            >
+              <option value="umum">Pelanggan Umum (Walk-in)</option>
+              <optgroup label="Pelanggan Terdaftar Bengkel">
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nama} — {c.platNomor} ({c.kendaraan})
+                  </option>
+                ))}
+              </optgroup>
+            </select>
 
             {!selectedCustomer ? (
               <div className="walkin-input-grid">
                 <input
                   type="text"
-                  placeholder="Nama Pelanggan Umum"
+                  placeholder="Nama Pelanggan"
                   value={walkInName}
                   onChange={(e) => setWalkInName(e.target.value)}
                 />
                 <input
                   type="text"
-                  placeholder="Nomor Plat (BL ...)"
+                  placeholder="Plat (BL ...)"
                   value={walkInPlate}
                   onChange={(e) => setWalkInPlate(e.target.value.toUpperCase())}
                 />
@@ -284,81 +401,88 @@ export default function CashierPOS() {
             ) : (
               <div className="selected-customer-pill">
                 <span className="customer-info-tag">
-                  <strong>{selectedCustomer.nama}</strong> ({selectedCustomer.platNomor})
+                  <strong>{selectedCustomer.nama}</strong> · {selectedCustomer.platNomor}
                 </span>
                 <span className="customer-vehicle-tag">{selectedCustomer.kendaraan}</span>
               </div>
             )}
           </div>
 
-          {/* Cart Items List */}
+          {/* Cart Items List with Mini Thumbnails */}
           <div className="cart-items-list">
             {cart.length === 0 ? (
               <div className="empty-cart-state">
-                <IconShoppingCart size={40} className="empty-icon" />
-                <p>Belum ada produk atau jasa servis yang dipilih.</p>
-                <span>Klik item pada katalog di sebelah kiri untuk memasukkannya ke transaksi.</span>
+                <IconShoppingCart size={36} className="empty-icon" />
+                <p>Keranjang masih kosong</p>
+                <span>Klik produk atau layanan di etalase sebelah kiri untuk memulai transaksi.</span>
               </div>
             ) : (
-              cart.map((item) => (
-                <div key={item.id} className="cart-item-row">
-                  <div className="cart-item-info">
-                    <span className="cart-item-name">{item.nama}</span>
-                    <span className="cart-item-price-unit">
-                      {formatRp(item.harga)} / {item.tipe === 'produk' ? 'unit' : 'jasa'}
-                    </span>
-                  </div>
-
-                  <div className="cart-item-actions">
-                    <div className="qty-control">
+              cart.map((item) => {
+                const thumb = getCatalogItemMedia(item, item.tipe);
+                return (
+                  <div key={item.id} className="cart-item-row">
+                    <div className="cart-item-top-flex">
+                      <img
+                        src={thumb.src}
+                        alt={item.nama}
+                        className="cart-item-thumb"
+                        style={{ objectPosition: thumb.position }}
+                      />
+                      <div className="cart-item-info-col">
+                        <span className="cart-item-name">{item.nama}</span>
+                        <span className="cart-item-price-unit">
+                          {formatRp(item.harga)} / {item.tipe === 'produk' ? 'pcs' : 'jasa'}
+                        </span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => updateCartQty(item.id, item.qty - 1)}
-                        className="btn-qty"
+                        onClick={() => removeFromCart(item.id)}
+                        className="btn-remove-item"
+                        title="Hapus item"
+                        aria-label={`Hapus ${item.nama}`}
                       >
-                        -
-                      </button>
-                      <span className="qty-display">{item.qty}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateCartQty(item.id, item.qty + 1)}
-                        className="btn-qty"
-                      >
-                        +
+                        <IconTrash size={14} />
                       </button>
                     </div>
 
-                    <span className="cart-item-subtotal">{formatRp(item.subtotal)}</span>
+                    <div className="cart-item-actions">
+                      <div className="qty-control">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.id, item.qty - 1)}
+                          className="btn-qty"
+                          aria-label="Kurangi jumlah"
+                        >
+                          -
+                        </button>
+                        <span className="qty-display">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.id, item.qty + 1)}
+                          className="btn-qty"
+                          aria-label="Tambah jumlah"
+                        >
+                          +
+                        </button>
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() => removeFromCart(item.id)}
-                      className="btn-remove-item"
-                      title="Hapus"
-                    >
-                      <IconTrash size={15} />
-                    </button>
+                      <span className="cart-item-subtotal">{formatRp(item.subtotal)}</span>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
-          {/* Cart Summary & Payment Trigger */}
+          {/* Cart Summary & Payment CTA */}
           <div className="cart-footer">
             <div className="summary-line">
-              <span>Subtotal ({totalItemCount} item):</span>
+              <span>Subtotal ({totalItemCount} item)</span>
               <span>{formatRp(cartSubtotal)}</span>
             </div>
-            {discount > 0 && (
-              <div className="summary-line text-green">
-                <span>Diskon / Potongan:</span>
-                <span>-{formatRp(discount)}</span>
-              </div>
-            )}
             <div className="summary-line total-line">
-              <span>Total Tagihan:</span>
-              <span className="total-highlight">{formatRp(cartTotal)}</span>
+              <span>Total Tagihan</span>
+              <span className="total-highlight">{formatRp(cartSubtotal)}</span>
             </div>
 
             <button
@@ -368,22 +492,26 @@ export default function CashierPOS() {
               onClick={openCheckout}
             >
               <span>Bayar Transaksi</span>
-              <span className="checkout-price-preview">{formatRp(cartTotal)}</span>
+              <span className="checkout-price-preview">{formatRp(cartSubtotal)}</span>
             </button>
           </div>
-        </div>
+        </aside>
       </div>
 
       {/* MODAL CHECKOUT & PEMBAYARAN */}
       {checkoutModalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-card modal-checkout">
+        <div
+          className="modal-backdrop"
+          onClick={() => !checkoutLoading && setCheckoutModalOpen(false)}
+        >
+          <div className="modal-card modal-checkout" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Proses Pembayaran Transaksi</h2>
+              <h2>Pembayaran Transaksi</h2>
               <button
                 type="button"
                 className="btn-close"
                 onClick={() => setCheckoutModalOpen(false)}
+                disabled={checkoutLoading}
               >
                 <IconClose size={20} />
               </button>
@@ -393,16 +521,40 @@ export default function CashierPOS() {
               {/* Ringkasan Singkat */}
               <div className="checkout-summary-box">
                 <div className="checkout-cust-line">
-                  <span>Pelanggan:</span>
+                  <span>Pelanggan</span>
                   <strong>
-                    {selectedCustomer ? selectedCustomer.nama : walkInName} (
-                    {selectedCustomer ? selectedCustomer.platNomor : walkInPlate})
+                    {selectedCustomer ? selectedCustomer.nama : walkInName || 'Pelanggan Umum'} (
+                    {selectedCustomer ? selectedCustomer.platNomor : walkInPlate || 'BL ---- --'})
                   </strong>
                 </div>
-                <div className="checkout-total-bill">
-                  <span>Total yang Harus Dibayar:</span>
-                  <div className="bill-amount">{formatRp(cartTotal)}</div>
+                <div className="checkout-cust-line">
+                  <span>Subtotal Belanja</span>
+                  <span>{formatRp(cartSubtotal)}</span>
                 </div>
+                {discountNum > 0 && (
+                  <div className="checkout-cust-line text-discount">
+                    <span>Diskon / Potongan</span>
+                    <span>-{formatRp(discountNum)}</span>
+                  </div>
+                )}
+                <div className="checkout-total-bill">
+                  <span>Total Tagihan</span>
+                  <div className="bill-amount">{formatRp(finalTotal)}</div>
+                </div>
+              </div>
+
+              {/* Potongan / Diskon Opsional */}
+              <div className="form-group">
+                <label htmlFor="pos-discount-input">Potongan Harga / Diskon (Opsional)</label>
+                <input
+                  id="pos-discount-input"
+                  type="number"
+                  min={0}
+                  max={cartSubtotal}
+                  value={discount || ''}
+                  onChange={(e) => handleDiscountChange(e.target.value)}
+                  placeholder="0"
+                />
               </div>
 
               {/* Metode Pembayaran */}
@@ -414,7 +566,12 @@ export default function CashierPOS() {
                       key={method}
                       type="button"
                       className={`method-btn ${paymentMethod === method ? 'active' : ''}`}
-                      onClick={() => setPaymentMethod(method)}
+                      onClick={() => {
+                        setPaymentMethod(method);
+                        if (method === 'Tunai') {
+                          setAmountPaid(finalTotal);
+                        }
+                      }}
                     >
                       {method}
                     </button>
@@ -425,33 +582,33 @@ export default function CashierPOS() {
               {/* Input Uang Bayar jika Tunai */}
               {paymentMethod === 'Tunai' ? (
                 <div className="form-group">
-                  <label>Uang Tunai Diterima (Rp) *</label>
+                  <label htmlFor="pos-amount-paid">Uang Tunai Diterima (Rp) *</label>
                   <input
+                    id="pos-amount-paid"
                     type="number"
-                    min={cartTotal}
+                    min={finalTotal}
                     required
                     value={amountPaid}
                     onChange={(e) => setAmountPaid(e.target.value)}
                     className="input-amount-paid"
-                    placeholder="Masukkan jumlah uang pelanggan..."
+                    placeholder="Masukkan nominal uang diterima..."
                   />
 
-                  {/* Tombol Cepat Uang Pas / Pecahan */}
                   <div className="quick-cash-row">
                     <button
                       type="button"
-                      onClick={() => setExactPayment(cartTotal)}
+                      onClick={() => setAmountPaid(finalTotal)}
                       className="cash-pill"
                     >
                       Uang Pas
                     </button>
                     {[50000, 100000, 200000, 500000].map((nominal) => {
-                      if (nominal >= cartTotal) {
+                      if (nominal >= finalTotal) {
                         return (
                           <button
                             key={nominal}
                             type="button"
-                            onClick={() => setExactPayment(nominal)}
+                            onClick={() => setAmountPaid(nominal)}
                             className="cash-pill"
                           >
                             {formatRp(nominal)}
@@ -462,22 +619,21 @@ export default function CashierPOS() {
                     })}
                   </div>
 
-                  {/* Kalkulasi Kembalian */}
                   <div className="change-calculation-box">
-                    <span>Kembalian:</span>
+                    <span>Kembalian</span>
                     <strong className="change-value">
-                      {Number(amountPaid) >= cartTotal
-                        ? formatRp(Number(amountPaid) - cartTotal)
-                        : 'Rp 0'}
+                      {Number(amountPaid) >= finalTotal
+                        ? formatRp(Number(amountPaid) - finalTotal)
+                        : 'Nominal kurang'}
                     </strong>
                   </div>
                 </div>
               ) : (
                 <div className="non-cash-info">
-                  <IconCheck size={20} className="text-green" />
+                  <IconCheck size={18} />
                   <p>
-                    Pembayaran menggunakan <strong>{paymentMethod}</strong> sejumlah{' '}
-                    <strong>{formatRp(cartTotal)}</strong>. Pastikan dana sudah berhasil masuk ke rekening Klinik Ban Langsa.
+                    Pembayaran via <strong>{paymentMethod}</strong> sebesar{' '}
+                    <strong>{formatRp(finalTotal)}</strong>. Pastikan transaksi berhasil diverifikasi sebelum mencetak nota.
                   </p>
                 </div>
               )}
@@ -487,12 +643,13 @@ export default function CashierPOS() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => setCheckoutModalOpen(false)}
+                  disabled={checkoutLoading}
                 >
-                  Kembali
+                  Batal
                 </button>
-                <button type="submit" className="btn-primary-finish">
-                  <IconReceipt size={18} />
-                  <span>Selesaikan &amp; Cetak Struk</span>
+                <button type="submit" className="btn-primary-finish" disabled={checkoutLoading}>
+                  <IconReceipt size={17} />
+                  <span>{checkoutLoading ? 'Memproses...' : 'Selesaikan & Cetak Struk'}</span>
                 </button>
               </div>
             </form>
@@ -502,4 +659,3 @@ export default function CashierPOS() {
     </div>
   );
 }
-

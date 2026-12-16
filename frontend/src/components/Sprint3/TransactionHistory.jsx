@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useWorkshop } from '../../context/WorkshopContext';
+import { getCatalogItemMedia } from '../../utils/catalogMedia';
 import {
   IconReceipt,
   IconSearch,
@@ -7,263 +8,507 @@ import {
   IconRotateCcw,
   IconAlertTriangle,
   IconClose,
-  IconCheck
+  IconCheck,
+  IconUsers,
+  IconShoppingCart,
+  IconClock
 } from '../common/Icons';
+
+const VOID_PRESET_REASONS = [
+  'Salah input item atau kuantitas oleh kasir',
+  'Pelanggan membatalkan servis atau pembelian produk',
+  'Perubahan metode pembayaran',
+  'Koreksi harga atau diskon transaksi',
+  'Alasan lainnya'
+];
 
 export default function TransactionHistory() {
   const {
     transactions,
     voidTransaction,
     setActiveReceipt,
-    activeRole
+    setActiveTab
   } = useWorkshop();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
+  const [methodFilter, setMethodFilter] = useState('Semua');
+  const [selectedTxKey, setSelectedTxKey] = useState(null);
+
+  // Void Modal State
   const [voidModalOpen, setVoidModalOpen] = useState(false);
   const [selectedTxForVoid, setSelectedTxForVoid] = useState(null);
-  const [voidReason, setVoidReason] = useState('Salah input oleh kasir');
+  const [voidReasonOption, setVoidReasonOption] = useState(VOID_PRESET_REASONS[0]);
+  const [customVoidReason, setCustomVoidReason] = useState('');
 
   const formatRp = (num) => 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+  const getTxKey = (tx) => tx?.invoiceNumber || tx?.id;
+  const isTxVoid = (tx) => {
+    const st = (tx?.status || '').toLowerCase();
+    return st.includes('void') || st.includes('batal');
+  };
 
-  const filteredTransactions = transactions.filter((tx) => {
-    const matchesFilter =
-      statusFilter === 'Semua' ||
-      (statusFilter === 'Lunas' && tx.status === 'Lunas') ||
-      (statusFilter === 'Void' && tx.status.includes('Void'));
+  // Summary metrics
+  const summaryMetrics = useMemo(() => {
+    let validRevenue = 0;
+    let validCount = 0;
+    let voidCount = 0;
+    let restoredUnits = 0;
 
-    const matchesSearch =
-      tx.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.pelanggan.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.platNomor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.kasir.toLowerCase().includes(searchTerm.toLowerCase());
+    transactions.forEach((tx) => {
+      if (isTxVoid(tx)) {
+        voidCount += 1;
+        (tx.items || []).forEach((item) => {
+          if (item.tipe === 'produk' || item.itemType === 'PRODUCT') {
+            restoredUnits += Number(item.qty || item.quantity || 1);
+          }
+        });
+      } else {
+        validCount += 1;
+        validRevenue += Number(tx.total) || 0;
+      }
+    });
 
-    return matchesFilter && matchesSearch;
-  });
+    return { validRevenue, validCount, voidCount, restoredUnits };
+  }, [transactions]);
+
+  const filteredTransactions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      const voided = isTxVoid(tx);
+      const matchesStatus =
+        statusFilter === 'Semua' ||
+        (statusFilter === 'Lunas' && !voided) ||
+        (statusFilter === 'Void' && voided);
+
+      const matchesMethod =
+        methodFilter === 'Semua' ||
+        (tx.metodeBayar || '').toLowerCase().includes(methodFilter.toLowerCase());
+
+      const matchesSearch =
+        !q ||
+        (tx.id || '').toLowerCase().includes(q) ||
+        (tx.invoiceNumber || '').toLowerCase().includes(q) ||
+        (tx.pelanggan || '').toLowerCase().includes(q) ||
+        (tx.platNomor || '').toLowerCase().includes(q) ||
+        (tx.kasir || '').toLowerCase().includes(q);
+
+      return matchesStatus && matchesMethod && matchesSearch;
+    });
+  }, [transactions, statusFilter, methodFilter, searchTerm]);
+
+  const selectedTx = useMemo(() => {
+    if (filteredTransactions.length === 0) return null;
+    return (
+      filteredTransactions.find((tx) => getTxKey(tx) === selectedTxKey) ||
+      filteredTransactions[0]
+    );
+  }, [filteredTransactions, selectedTxKey]);
+
+  useEffect(() => {
+    if (!voidModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setVoidModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [voidModalOpen]);
 
   const openVoidModal = (tx) => {
     setSelectedTxForVoid(tx);
-    setVoidReason('Salah input kuantitas/item oleh kasir');
+    setVoidReasonOption(VOID_PRESET_REASONS[0]);
+    setCustomVoidReason('');
     setVoidModalOpen(true);
   };
 
   const handleConfirmVoid = (e) => {
     e.preventDefault();
     if (!selectedTxForVoid) return;
-    voidTransaction(selectedTxForVoid.id, voidReason);
+    const finalReason =
+      voidReasonOption === 'Alasan lainnya'
+        ? customVoidReason.trim() || 'Pembatalan transaksi kasir'
+        : voidReasonOption;
+
+    voidTransaction(selectedTxForVoid.id, finalReason);
     setVoidModalOpen(false);
   };
 
-  // Quick stats
-  const totalRevenue = transactions
-    .filter((t) => t.status === 'Lunas')
-    .reduce((acc, t) => acc + t.total, 0);
-
-  const totalVoidCount = transactions.filter((t) => t.status.includes('Void')).length;
-
   return (
-    <div className="module-container">
-      {/* Header */}
-      <div className="module-header">
+    <div className="txh-page">
+      {/* 1. CLEAN ENTERPRISE PAGE HEADER */}
+      <div className="txh-header">
         <div>
-          <div className="badge-sprint">Sprint 3 · Modul [3.5 &amp; 3.6]</div>
-          <h1 className="module-title">Riwayat Transaksi Kasir &amp; Fitur Void</h1>
-          <p className="module-desc">
-            Daftar transaksi penjualan &amp; jasa servis, cetak ulang nota, serta fitur pembatalan (Void) dengan pengembalian stok (rollback) otomatis.
+          <h1>Riwayat Transaksi &amp; Fitur Void</h1>
+          <p>
+            Pantau catatan nota penjualan kasir, cetak ulang struk resmi, dan kelola pembatalan transaksi beserta pengembalian stok otomatis.
           </p>
         </div>
+        <button
+          type="button"
+          className="erp-btn-primary"
+          onClick={() => setActiveTab('pos')}
+        >
+          <IconShoppingCart size={16} />
+          <span>Transaksi Kasir Baru</span>
+        </button>
       </div>
 
-      {/* Summary Stats */}
-      <div className="stats-row">
-        <div className="stat-card">
-          <span className="stat-label">Total Omset Pendapatan Valid</span>
-          <span className="stat-value text-primary">{formatRp(totalRevenue)}</span>
-          <span className="stat-meta">Hanya transaksi dengan status Lunas</span>
+      {/* 2. KPI SUMMARY STRIP */}
+      <div className="txh-kpi-row">
+        <div className="erp-kpi-card">
+          <div className="erp-kpi-head">
+            <span className="erp-kpi-label">Omset Pendapatan Valid</span>
+            <span className="erp-kpi-icon indigo">
+              <IconReceipt size={17} />
+            </span>
+          </div>
+          <div className="erp-kpi-value">{formatRp(summaryMetrics.validRevenue)}</div>
+          <div className="erp-kpi-meta">
+            <span>{summaryMetrics.validCount} transaksi berstatus Lunas</span>
+          </div>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Total Transaksi Kasir</span>
-          <span className="stat-value">{transactions.length} Struk</span>
-          <span className="stat-meta">Seluruh sesi kasir tercatat</span>
+
+        <div className="erp-kpi-card">
+          <div className="erp-kpi-head">
+            <span className="erp-kpi-label">Total Nota Tercatat</span>
+            <span className="erp-kpi-icon teal">
+              <IconClock size={17} />
+            </span>
+          </div>
+          <div className="erp-kpi-value">{transactions.length} Nota</div>
+          <div className="erp-kpi-meta">
+            <span>{summaryMetrics.validCount} valid</span>
+            <span className="erp-meta-sep">&middot;</span>
+            <span>{summaryMetrics.voidCount} dibatalkan</span>
+          </div>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Transaksi Dibatalkan (Void)</span>
-          <span className={`stat-value ${totalVoidCount > 0 ? 'text-red' : ''}`}>
-            {totalVoidCount} Transaksi
-          </span>
-          <span className="stat-meta">Stok produk otomatis dikembalikan</span>
+
+        <div className={`erp-kpi-card ${summaryMetrics.voidCount > 0 ? 'has-warning' : ''}`}>
+          <div className="erp-kpi-head">
+            <span className="erp-kpi-label">Pembatalan &amp; Stok Kembali</span>
+            <span className={`erp-kpi-icon ${summaryMetrics.voidCount > 0 ? 'rose' : 'emerald'}`}>
+              <IconRotateCcw size={17} />
+            </span>
+          </div>
+          <div className={`erp-kpi-value ${summaryMetrics.voidCount > 0 ? 'text-danger' : 'text-success'}`}>
+            {summaryMetrics.voidCount} Void ({summaryMetrics.restoredUnits} unit)
+          </div>
+          <div className="erp-kpi-meta">
+            <span>Stok barang void otomatis kembali ke gudang</span>
+          </div>
         </div>
       </div>
 
-      {/* Filters and Search */}
-      <div className="filter-bar">
-        <div className="search-box">
-          <IconSearch size={18} className="search-icon" />
+      {/* 3. FILTER & SEARCH TOOLBAR */}
+      <div className="txh-toolbar">
+        <div className="search-box txh-search-box">
+          <IconSearch size={17} className="search-icon" />
           <input
             type="text"
-            placeholder="Cari ID transaksi (TRX-...), nama pelanggan, plat motor, nama kasir..."
+            placeholder="Cari nomor nota (TRX-...), nama pelanggan, plat nomor, atau nama kasir..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
+          {searchTerm && (
+            <button
+              type="button"
+              className="pos-search-clear"
+              onClick={() => setSearchTerm('')}
+              aria-label="Hapus pencarian"
+            >
+              <IconClose size={14} />
+            </button>
+          )}
         </div>
 
-        <div className="category-pill-group">
-          {['Semua', 'Lunas', 'Void'].map((st) => (
-            <button
-              key={st}
-              type="button"
-              className={`pill-btn ${statusFilter === st ? 'active' : ''}`}
-              onClick={() => setStatusFilter(st)}
-            >
-              {st}
-            </button>
-          ))}
+        <div className="txh-filters-right">
+          <div className="txh-status-tabs" role="tablist" aria-label="Filter status transaksi">
+            {[
+              { id: 'Semua', label: `Semua (${transactions.length})` },
+              { id: 'Lunas', label: `Lunas (${summaryMetrics.validCount})` },
+              { id: 'Void', label: `Void (${summaryMetrics.voidCount})` }
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === st.id}
+                className={`txh-tab-btn ${statusFilter === st.id ? 'active' : ''}`}
+                onClick={() => setStatusFilter(st.id)}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            className="txh-method-select"
+            value={methodFilter}
+            onChange={(e) => setMethodFilter(e.target.value)}
+            aria-label="Filter metode pembayaran"
+          >
+            <option value="Semua">Semua Metode</option>
+            <option value="Tunai">Tunai</option>
+            <option value="QRIS">QRIS</option>
+            <option value="Transfer">Transfer Bank</option>
+          </select>
         </div>
       </div>
 
-      {/* Transactions List / Cards */}
-      <div className="tx-list-container">
-        {filteredTransactions.length === 0 ? (
-          <div className="empty-row p-8 text-center bg-white rounded-lg shadow-sm">
-            Tidak ada data transaksi yang sesuai filter.
-          </div>
-        ) : (
-          filteredTransactions.map((tx) => {
-            const isVoid = tx.status.includes('Void');
+      {/* 4. MASTER-DETAIL LEDGER + INSPECTOR WORKSPACE */}
+      {filteredTransactions.length === 0 ? (
+        <div className="erp-card txh-empty-state">
+          <IconReceipt size={34} />
+          <h3>Belum ada transaksi yang sesuai</h3>
+          <p>Ubah kata kunci pencarian atau pilih filter status lainnya.</p>
+          {(searchTerm || statusFilter !== 'Semua' || methodFilter !== 'Semua') && (
+            <button
+              type="button"
+              className="erp-btn-outline"
+              onClick={() => {
+                setSearchTerm('');
+                setStatusFilter('Semua');
+                setMethodFilter('Semua');
+              }}
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="txh-workspace-grid">
+          {/* LEFT: CLEAN TRANSACTION LEDGER TABLE */}
+          <div className="erp-card txh-ledger-card">
+            <div className="txh-ledger-head">
+              <div>
+                <h3>Daftar Nota Transaksi</h3>
+                <span>Menampilkan {filteredTransactions.length} transaksi &middot; Klik baris untuk detail</span>
+              </div>
+            </div>
 
-            return (
-              <div
-                key={tx.id}
-                className={`tx-card-item ${isVoid ? 'tx-card-voided' : ''}`}
-              >
-                {/* Header Row */}
-                <div className="tx-card-header">
-                  <div className="tx-id-group">
-                    <span className="tx-id-badge">{tx.id}</span>
-                    <span className="tx-time">{tx.tanggal}</span>
-                    <span className="tx-cashier">Kasir: {tx.kasir}</span>
-                  </div>
+            <div className="txh-table-wrap">
+              <table className="txh-ledger-table">
+                <thead>
+                  <tr>
+                    <th>No. Nota &amp; Waktu</th>
+                    <th>Pelanggan &amp; Plat</th>
+                    <th>Kasir &amp; Metode</th>
+                    <th className="align-right">Total</th>
+                    <th className="align-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTransactions.map((tx) => {
+                    const key = getTxKey(tx);
+                    const isVoid = isTxVoid(tx);
+                    const isSelected = getTxKey(selectedTx) === key;
+                    const itemCount = (tx.items || []).reduce((acc, i) => acc + (i.qty || 1), 0);
 
-                  <div className="tx-status-group">
-                    {isVoid ? (
-                      <span className="badge-status-void">
-                        <IconRotateCcw size={14} /> Dibatalkan (Void)
-                      </span>
-                    ) : (
-                      <span className="badge-status-safe">
-                        <IconCheck size={14} /> Lunas ({tx.metodeBayar})
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Customer & Vehicle Info */}
-                <div className="tx-customer-row">
-                  <div className="tx-customer-detail">
-                    <span className="text-muted">Pelanggan:</span>{' '}
-                    <strong>{tx.pelanggan}</strong>
-                    <span className="license-plate ml-2">{tx.platNomor}</span>
-                  </div>
-                </div>
-
-                {/* Items in Transaction */}
-                <div className="tx-items-table">
-                  <table className="mini-table">
-                    <thead>
-                      <tr>
-                        <th>Item (Produk / Layanan)</th>
-                        <th>Tipe</th>
-                        <th>Qty</th>
-                        <th>Harga Satuan</th>
-                        <th className="text-right">Subtotal</th>
+                    return (
+                      <tr
+                        key={key}
+                        className={`txh-ledger-row ${isSelected ? 'is-selected' : ''} ${
+                          isVoid ? 'is-void' : ''
+                        }`}
+                        onClick={() => setSelectedTxKey(key)}
+                      >
+                        <td>
+                          <div className="txh-cell-stack">
+                            <span className="erp-code-tag">{key}</span>
+                            <span className="txh-sub-meta">{tx.tanggal}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="txh-cell-stack">
+                            <strong className="txh-cust-name">{tx.pelanggan}</strong>
+                            <div className="txh-inline-meta">
+                              <span className="erp-plate-pill">{tx.platNomor}</span>
+                              <span className="txh-sub-meta">&middot; {itemCount} item</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="txh-cell-stack">
+                            <span className="txh-cashier-name">{tx.kasir}</span>
+                            <span className="erp-method-pill">{tx.metodeBayar}</span>
+                          </div>
+                        </td>
+                        <td className="align-right">
+                          <span className={`txh-row-total ${isVoid ? 'is-void-strike' : ''}`}>
+                            {formatRp(tx.total)}
+                          </span>
+                        </td>
+                        <td className="align-right">
+                          <span className={`erp-status-pill ${isVoid ? 'void' : 'paid'}`}>
+                            {isVoid ? 'Void' : 'Lunas'}
+                          </span>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {tx.items.map((item, idx) => (
-                        <tr key={idx}>
-                          <td className="font-semibold">{item.nama}</td>
-                          <td>
-                            <span className={`badge-mini ${item.tipe === 'produk' ? 'badge-prod' : 'badge-serv'}`}>
-                              {item.tipe === 'produk' ? item.kategori : 'Jasa Servis'}
-                            </span>
-                          </td>
-                          <td>{item.qty}</td>
-                          <td>{formatRp(item.harga)}</td>
-                          <td className="text-right font-bold">{formatRp(item.subtotal)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
-                {/* Void Note if voided */}
-                {isVoid && tx.voidReason && (
-                  <div className="void-reason-box">
-                    <IconAlertTriangle size={16} />
-                    <span>
-                      <strong>Alasan Pembatalan:</strong> {tx.voidReason}{' '}
-                      <em>(Stok telah di-rollback ke gudang)</em>
-                    </span>
-                  </div>
-                )}
-
-                {/* Footer and Actions */}
-                <div className="tx-card-footer">
-                  <div className="tx-amounts">
-                    <span className="tx-subtotal-meta">
-                      Bayar: {formatRp(tx.jumlahBayar)} · Kembali: {formatRp(tx.kembalian)}
-                    </span>
-                    <div className="tx-total-amount">
-                      <span className="label">Total Akhir:</span>
-                      <strong className={`total-val ${isVoid ? 'strikethrough text-muted' : 'text-primary'}`}>
-                        {formatRp(tx.total)}
-                      </strong>
+          {/* RIGHT: STICKY DETAIL & AUDIT INSPECTOR */}
+          {selectedTx && (
+            <aside className="erp-card txh-inspector-card">
+              {(() => {
+                const isVoid = isTxVoid(selectedTx);
+                const txKey = getTxKey(selectedTx);
+                return (
+                  <>
+                    <div className="txh-inspector-top">
+                      <div>
+                        <span className="txh-insp-kicker">DETAIL NOTA TRANSAKSI</span>
+                        <h3 className="txh-insp-id">{txKey}</h3>
+                        <span className="txh-insp-time">
+                          {selectedTx.tanggal} &middot; Kasir: <strong>{selectedTx.kasir}</strong>
+                        </span>
+                      </div>
+                      <span className={`txh-insp-status ${isVoid ? 'void' : 'paid'}`}>
+                        {isVoid ? <IconRotateCcw size={13} /> : <IconCheck size={13} />}
+                        <span>{isVoid ? 'Dibatalkan (Void)' : `Lunas · ${selectedTx.metodeBayar}`}</span>
+                      </span>
                     </div>
-                  </div>
 
-                  <div className="tx-action-buttons">
-                    <button
-                      type="button"
-                      className="btn-print-receipt"
-                      onClick={() => setActiveReceipt(tx)}
-                      title="Lihat / Cetak Struk Kasir"
-                    >
-                      <IconPrinter size={16} />
-                      <span>Cetak Struk</span>
-                    </button>
+                    {/* Void Notice Box if Voided */}
+                    {isVoid && (
+                      <div className="txh-void-banner">
+                        <IconAlertTriangle size={17} />
+                        <div>
+                          <strong>Transaksi Telah Dibatalkan (Void)</strong>
+                          <span>
+                            {selectedTx.voidReason || 'Dibatalkan oleh petugas'} &middot; Stok produk sudah dikembalikan ke gudang.
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
-                    {!isVoid && (
+                    {/* Customer Block */}
+                    <div className="txh-insp-customer">
+                      <div className="txh-insp-cust-icon">
+                        <IconUsers size={16} />
+                      </div>
+                      <div className="txh-insp-cust-info">
+                        <strong>{selectedTx.pelanggan}</strong>
+                        <span>{selectedTx.tipePelanggan || 'Pelanggan Bengkel'}</span>
+                      </div>
+                      <span className="erp-plate-pill">{selectedTx.platNomor}</span>
+                    </div>
+
+                    {/* Items Breakdown with Mini Thumbnails */}
+                    <div className="txh-insp-items-section">
+                      <span className="txh-section-sublabel">
+                        Rincian Produk &amp; Jasa ({(selectedTx.items || []).length} jenis)
+                      </span>
+                      <div className="txh-insp-items-list">
+                        {(selectedTx.items || []).map((item, idx) => {
+                          const itemType = item.tipe === 'produk' || item.itemType === 'PRODUCT' ? 'produk' : 'layanan';
+                          const thumb = getCatalogItemMedia(item, itemType);
+                          const qty = item.qty || item.quantity || 1;
+                          const price = item.harga ?? item.price ?? 0;
+                          const subtotal = item.subtotal ?? qty * price;
+                          return (
+                            <div key={idx} className="txh-insp-item-row">
+                              <img
+                                src={thumb.src}
+                                alt={item.nama}
+                                className="txh-item-thumb"
+                                style={{ objectPosition: thumb.position }}
+                              />
+                              <div className="txh-item-meta">
+                                <span className="txh-item-title">{item.nama}</span>
+                                <span className="txh-item-sub">
+                                  {qty} &times; {formatRp(price)} &middot;{' '}
+                                  {itemType === 'produk' ? item.kategori || 'Produk' : 'Jasa Servis'}
+                                </span>
+                              </div>
+                              <strong className="txh-item-subtot">{formatRp(subtotal)}</strong>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Payment Totals Breakdown */}
+                    <div className="txh-insp-summary">
+                      <div className="txh-sum-line">
+                        <span>Subtotal</span>
+                        <span>{formatRp(selectedTx.subtotal ?? selectedTx.total)}</span>
+                      </div>
+                      {Number(selectedTx.diskon) > 0 && (
+                        <div className="txh-sum-line discount">
+                          <span>Diskon / Potongan</span>
+                          <span>-{formatRp(selectedTx.diskon)}</span>
+                        </div>
+                      )}
+                      <div className="txh-sum-line">
+                        <span>Dibayar ({selectedTx.metodeBayar})</span>
+                        <span>{formatRp(selectedTx.jumlahBayar ?? selectedTx.total)}</span>
+                      </div>
+                      <div className="txh-sum-line">
+                        <span>Kembalian</span>
+                        <span>{formatRp(selectedTx.kembalian ?? 0)}</span>
+                      </div>
+                      <div className="txh-sum-total">
+                        <span>Total Akhir</span>
+                        <strong className={isVoid ? 'is-void-strike' : ''}>
+                          {formatRp(selectedTx.total)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Sticky Actions */}
+                    <div className="txh-insp-actions">
                       <button
                         type="button"
-                        className="btn-void-tx"
-                        onClick={() => openVoidModal(tx)}
-                        title="Batalkan Transaksi & Kembalikan Stok"
+                        className="erp-btn-outline txh-btn-flex"
+                        onClick={() => setActiveReceipt(selectedTx)}
                       >
-                        <IconRotateCcw size={16} />
-                        <span>Batalkan (Void)</span>
+                        <IconPrinter size={16} />
+                        <span>Lihat &amp; Cetak Struk</span>
                       </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
 
-      {/* MODAL KONFIRMASI VOID & ROLLBACK STOK [Sprint 3.5] */}
+                      {!isVoid && (
+                        <button
+                          type="button"
+                          className="txh-btn-void"
+                          onClick={() => openVoidModal(selectedTx)}
+                        >
+                          <IconRotateCcw size={16} />
+                          <span>Batalkan (Void)</span>
+                        </button>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </aside>
+          )}
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI VOID & PENGEMBALIAN STOK */}
       {voidModalOpen && selectedTxForVoid && (
-        <div className="modal-backdrop">
-          <div className="modal-card modal-void">
+        <div
+          className="modal-backdrop"
+          onClick={() => setVoidModalOpen(false)}
+        >
+          <div className="modal-card modal-void" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-header-icon-danger">
-                <IconAlertTriangle size={24} className="text-red" />
-                <h2>Konfirmasi Pembatalan Transaksi (Void)</h2>
+                <span className="txh-void-icon-badge">
+                  <IconAlertTriangle size={18} />
+                </span>
+                <h2>Batalkan Transaksi (Void)</h2>
               </div>
               <button
                 type="button"
                 className="btn-close"
                 onClick={() => setVoidModalOpen(false)}
+                aria-label="Tutup"
               >
                 <IconClose size={20} />
               </button>
@@ -272,45 +517,61 @@ export default function TransactionHistory() {
             <form onSubmit={handleConfirmVoid} className="modal-form">
               <div className="void-warning-notice">
                 <p>
-                  Anda akan membatalkan transaksi <strong>{selectedTxForVoid.id}</strong> (Pelanggan:{' '}
-                  {selectedTxForVoid.pelanggan} - Total: {formatRp(selectedTxForVoid.total)}).
+                  Transaksi <strong>{getTxKey(selectedTxForVoid)}</strong> atas nama{' '}
+                  <strong>{selectedTxForVoid.pelanggan}</strong> senilai{' '}
+                  <strong>{formatRp(selectedTxForVoid.total)}</strong> akan dibatalkan dan tidak dihitung sebagai omset.
                 </p>
+
                 <div className="rollback-explanation">
-                  <strong>Simulasi Logika Atomik &amp; Rollback Stok:</strong>
-                  <ul>
-                    {selectedTxForVoid.items
-                      .filter((i) => i.tipe === 'produk')
-                      .map((i, idx) => (
-                        <li key={idx}>
-                          Produk <strong>"{i.nama}"</strong> akan dikembalikan sebanyak{' '}
-                          <strong>+{i.qty} unit</strong> ke stok aktif gudang.
-                        </li>
-                      ))}
-                  </ul>
+                  <strong>Rincian Pengembalian Stok Gudang:</strong>
+                  {selectedTxForVoid.items.some((i) => i.tipe === 'produk' || i.itemType === 'PRODUCT') ? (
+                    <ul>
+                      {selectedTxForVoid.items
+                        .filter((i) => i.tipe === 'produk' || i.itemType === 'PRODUCT')
+                        .map((i, idx) => (
+                          <li key={idx}>
+                            <strong>{i.nama}</strong> akan dikembalikan sebesar{' '}
+                            <strong>+{i.qty || i.quantity || 1} unit</strong> ke stok aktif.
+                          </li>
+                        ))}
+                    </ul>
+                  ) : (
+                    <p className="txh-no-stock-note">
+                      Transaksi ini hanya berisi jasa servis sehingga tidak memengaruhi stok barang gudang.
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="form-group">
-                <label>Alasan Pembatalan Transaksi *</label>
+                <label htmlFor="void-reason-select">Alasan Pembatalan Transaksi *</label>
                 <select
-                  value={voidReason}
-                  onChange={(e) => setVoidReason(e.target.value)}
+                  id="void-reason-select"
+                  value={voidReasonOption}
+                  onChange={(e) => setVoidReasonOption(e.target.value)}
                   required
                 >
-                  <option value="Salah input item atau kuantitas oleh kasir">
-                    Salah input item atau kuantitas oleh kasir
-                  </option>
-                  <option value="Pelanggan membatalkan servis/pembelian produk">
-                    Pelanggan membatalkan servis/pembelian produk
-                  </option>
-                  <option value="Perubahan metode pembayaran">
-                    Perubahan metode pembayaran
-                  </option>
-                  <option value="Koreksi harga / diskon">
-                    Koreksi harga / diskon
-                  </option>
+                  {VOID_PRESET_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {reason}
+                    </option>
+                  ))}
                 </select>
               </div>
+
+              {voidReasonOption === 'Alasan lainnya' && (
+                <div className="form-group">
+                  <label htmlFor="void-custom-reason">Keterangan Tambahan *</label>
+                  <input
+                    id="void-custom-reason"
+                    type="text"
+                    required
+                    placeholder="Tuliskan alasan pembatalan secara singkat..."
+                    value={customVoidReason}
+                    onChange={(e) => setCustomVoidReason(e.target.value)}
+                  />
+                </div>
+              )}
 
               <div className="modal-actions">
                 <button
@@ -321,8 +582,8 @@ export default function TransactionHistory() {
                   Batal
                 </button>
                 <button type="submit" className="btn-danger-void">
-                  <IconRotateCcw size={18} />
-                  <span>Konfirmasi Void &amp; Rollback Stok</span>
+                  <IconRotateCcw size={16} />
+                  <span>Konfirmasi Void &amp; Kembalikan Stok</span>
                 </button>
               </div>
             </form>
@@ -332,4 +593,3 @@ export default function TransactionHistory() {
     </div>
   );
 }
-

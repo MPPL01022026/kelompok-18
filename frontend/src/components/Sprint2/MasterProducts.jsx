@@ -107,7 +107,6 @@ export default function MasterProducts() {
       {/* Header & Meta */}
       <div className="module-header">
         <div>
-          <div className="badge-sprint">Sprint 2 · Modul [2.6]</div>
           <h1 className="module-title">Master Data Produk Bengkel</h1>
           <p className="module-desc">
             Manajemen katalog persediaan produk suku cadang (Ban Luar, Ban Dalam, dan Oli) Klinik Ban Langsa.

@@ -98,7 +98,6 @@ export default function MasterCustomers() {
       {/* Header */}
       <div className="module-header">
         <div>
-          <div className="badge-sprint">Sprint 2 · Modul [2.8]</div>
           <h1 className="module-title">Master Data Pelanggan &amp; Kendaraan</h1>
           <p className="module-desc">
             Basis data riwayat pelanggan setia, nomor kontak WhatsApp, dan plat nomor kendaraan bermotor di Klinik Ban Langsa.
